@@ -24,7 +24,7 @@ from sklearn.metrics import (accuracy_score, average_precision_score, classifica
                              confusion_matrix, f1_score, precision_score, recall_score,
                              roc_auc_score)
 
-DEFAULT_BASE = Path(r"C:\Users\BHUMIKA.G\Desktop\mini")
+DEFAULT_BASE = Path(__file__).resolve().parent
 TARGET = "is_malicious"          # 1 = malicious, 0 = legitimate
 SEED = 42
 DATA_FOLDER = "url_dataset"       # folder under the base dir that holds the datasets
