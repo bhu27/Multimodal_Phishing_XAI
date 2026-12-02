@@ -1,0 +1,23 @@
+
+{
+    "component": "email",
+    "best_model": "best_email_model.pkl",
+    "model_type": "Logistic Regression",
+    "text_features": {
+        "method": "TF-IDF",
+        "max_features": 20000
+    },
+    "numerical_features": [
+        "text_length",
+        "word_count",
+        "url_count",
+        "urgency_count",
+        "threat_count",
+        "financial_count"
+    ],
+    "total_features": 20006,
+    "label_mapping": {
+        "0": "Legitimate",
+        "1": "Spam/Malicious"
+    }
+}
