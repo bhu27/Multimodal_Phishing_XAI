@@ -667,29 +667,147 @@ def explain_email(email_text=None, subject=None, body=None):
 # 10. COMPLETE EMAIL ANALYSIS FUNCTION
 # ---------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------
+# 10. COMPLETE EMAIL ANALYSIS FUNCTION
+# ---------------------------------------------------------------------
+
 def analyze_email(email_text=None, subject=None, body=None):
     """
-    Run all three model predictions and the Logistic Regression SHAP
-    explanation. This is the main function to call from another file.
+    Public application interface for Email phishing detection.
+
+    Uses Logistic Regression as the primary prediction model,
+    preserves all three model predictions, and returns SHAP
+    explanations in a JSON-serializable dictionary.
     """
 
+    # Prepare the original email text for the final result.
+    if subject is not None or body is not None:
+        subject_text = "" if subject is None else str(subject)
+        body_text = "" if body is None else str(body)
+        original_email = (subject_text + " " + body_text).strip()
+    else:
+        original_email = (
+            "" if email_text is None else str(email_text).strip()
+        )
+
+    if not original_email:
+        raise ValueError("Please provide email text, subject, or body.")
+
+    # Run predictions using all three models.
     model_results = predict_email(
         email_text=email_text,
         subject=subject,
         body=body
     )
 
+    # Generate SHAP explanation using Logistic Regression.
     shap_result = explain_email(
         email_text=email_text,
         subject=subject,
         body=body
     )
 
-    return {
+    # Logistic Regression is the primary model because
+    # the SHAP explainer is built specifically for this model.
+    prediction_class = int(shap_result["prediction"])
+
+    prediction = (
+        "PHISHING" if prediction_class == 1
+        else "LEGITIMATE"
+    )
+
+    legitimate_probability = float(
+        shap_result["legitimate_probability"]
+    )
+
+    phishing_probability = float(
+        shap_result["malicious_probability"]
+    )
+
+    confidence = max(
+        legitimate_probability,
+        phishing_probability
+    )
+
+    # Determine risk level using phishing probability.
+    if phishing_probability >= 70:
+        risk_level = "HIGH"
+    elif phishing_probability >= 50:
+        risk_level = "MEDIUM"
+    else:
+        risk_level = "LOW"
+
+    # Convert SHAP results into a unified explanation structure.
+    explanation_factors = []
+
+    for item in shap_result["supporting_features"]:
+        explanation_factors.append({
+            "feature": str(item["feature"]),
+            "description": str(item["explanation"]),
+            "reason": "This feature supports the final prediction.",
+            "direction": prediction,
+            "shap_value": float(item["shap_contribution"]),
+            "contribution_type": "SUPPORTING"
+        })
+
+    for item in shap_result["opposing_features"]:
+        explanation_factors.append({
+            "feature": str(item["feature"]),
+            "description": str(item["explanation"]),
+            "reason": "This feature opposes the final prediction.",
+            "direction": (
+                "LEGITIMATE" if prediction == "PHISHING"
+                else "PHISHING"
+            ),
+            "shap_value": float(item["shap_contribution"]),
+            "contribution_type": "OPPOSING"
+        })
+
+    # Human-readable overall explanation.
+    explanation = (
+        f"The Email model classified this message as {prediction}. "
+        f"Logistic Regression estimated a phishing probability of "
+        f"{phishing_probability:.2f}% and a legitimate probability "
+        f"of {legitimate_probability:.2f}%. "
+        f"SHAP identifies the words and features that influenced "
+        f"this prediction. These explanations are not proof of "
+        f"malicious activity."
+    )
+
+    # Final standardized result.
+    result = {
+        "modality": "EMAIL",
+
+        "prediction": prediction,
+        "class_id": prediction_class,
+        "confidence": round(confidence, 2),
+
+        "risk_level": risk_level,
+        "risk_score": round(phishing_probability, 2),
+
+        "legitimate_probability": round(
+            legitimate_probability, 2
+        ),
+
+        "phishing_probability": round(
+            phishing_probability, 2
+        ),
+
+        "model": str(shap_result["model"]),
+
+        # Preserve predictions from all three models.
         "model_comparison": model_results,
-        "explanation": shap_result,
+
+        # SHAP explanation.
+        "explanation": explanation,
+        "explanation_factors": explanation_factors,
+
+        # Preserve the original input.
+        "email": original_email
     }
 
+    return result
 
 # ---------------------------------------------------------------------
 # 11. DISPLAY RESULTS
@@ -763,13 +881,44 @@ def display_email_results(results):
 # ---------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------
+# 12. STANDALONE TEST
+# ---------------------------------------------------------------------
+
 if __name__ == "__main__":
 
     print("\nEMAIL PHISHING DETECTION SYSTEM")
     print("--------------------------------")
 
-    email_text = input("\nEnter the complete email:\n")
+    print("\nPaste your complete email below.")
+    print("Type END on a separate line when finished.\n")
 
-    results = analyze_email(email_text=email_text)
+    email_lines = []
 
-    display_email_results(results)
+    while True:
+        try:
+            line = input()
+
+            if line.strip().upper() == "END":
+                break
+
+            email_lines.append(line)
+
+        except EOFError:
+            break
+
+    email_text = "\n".join(email_lines).strip()
+
+    print("\nEmail input length:", len(email_text))
+
+    if not email_text:
+        print("ERROR: No email provided. Please try again.")
+    else:
+        try:
+            results = analyze_email(email_text=email_text)
+            display_email_results(results)
+
+        except Exception as error:
+            print("\nEMAIL ANALYSIS FAILED:")
+            print(type(error).__name__, ":", error)
+            raise
