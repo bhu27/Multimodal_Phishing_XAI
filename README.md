@@ -30,7 +30,7 @@ The objective is to improve phishing detection, prediction transparency, and con
 
 The system consists of three independent detection branches integrated through an Agentic AI orchestration layer.
 
-![System Architecture](docs/images/system-architecture.webp)
+![System Architecture](docs/system-architecture.png)
 
 ### 1. URL Phishing Detection
 
@@ -71,13 +71,13 @@ Its responsibilities include:
 
 The following workflow illustrates how emails and SMS messages are investigated through message classification, embedded URL extraction, independent URL analysis, and combined threat assessment.
 
-![Agentic Investigation Workflow](docs/images/agentic-workflow.webp)
+![Agentic Investigation Workflow](docs/agent-workflow.png)
 
 ## 🖥️ Application Interface
 
 The system provides a centralized security operations dashboard for accessing the different detection modules.
 
-![Application Dashboard](docs/images/application-dashboard.webp)
+![Application Dashboard](docs/application-dashboard.png)
 
 The dashboard includes:
 
@@ -93,7 +93,7 @@ The dashboard includes:
 
 The following figure presents the internal and external detection accuracy values across the three modalities.
 
-![Internal vs External Detection Accuracy](docs/images/detection-accuracy.webp)
+![Internal vs External Detection Accuracy](docs/detection-accuracy.png)
 
 ### Accuracy Comparison
 
