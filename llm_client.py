@@ -28,7 +28,7 @@ if not API_KEY:
         "OPENROUTER_API_KEY not found. Check your .env file."
     )
 
-MODEL_NAME = "nvidia/nemotron-3.5-super-vl:free"
+MODEL_NAME = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
 
 MAX_ATTEMPTS = 3
 REQUEST_TIMEOUT = 45

@@ -1,7 +1,6 @@
 
 import json
 import re
-import string
 import warnings
 from pathlib import Path
 
@@ -30,70 +29,16 @@ EXPECTED_WORD_FEATURES = 5000
 EXPECTED_CHAR_FEATURES = 3000
 EXPECTED_NUMERIC_FEATURES = 46
 
-# Risk thresholds based on phishing probability.
 HIGH_RISK_THRESHOLD = 80.0
 MEDIUM_RISK_THRESHOLD = 50.0
 
 
 # ============================================================
-# 2. HUMAN-READABLE FEATURE LABELS
-# ============================================================
-
-HUMAN_FEATURE_LABELS = {
-    "message_length": "overall message length",
-    "word_count": "total word count",
-    "avg_word_length": "average word length",
-    "unique_word_ratio": "vocabulary variety",
-    "digit_count": "number of digits",
-    "digit_ratio": "proportion of digits",
-    "uppercase_count": "capital letters",
-    "uppercase_ratio": "proportion of capital letters",
-    "special_char_count": "special characters",
-    "special_char_ratio": "proportion of special characters",
-    "space_count": "number of spaces",
-    "exclamation_count": "exclamation marks",
-    "question_count": "question marks",
-    "currency_symbol_count": "currency symbols",
-    "percent_count": "percent signs",
-    "has_all_caps_word": "ALL-CAPS words",
-    "repeated_punctuation_count": "repeated punctuation",
-    "repeated_character_count": "repeated characters",
-    "leet_obfuscation_count": "number/symbol substitutions",
-    "url_count": "number of web links",
-    "has_url": "presence of a web link",
-    "url_char_count": "total URL length",
-    "avg_url_length": "average URL length",
-    "shortened_url_count": "shortened links",
-    "suspicious_tld_count": "potentially suspicious domain extensions",
-    "ip_address_count": "raw IP addresses",
-    "has_ip_address": "use of a raw IP address",
-    "email_count": "email addresses",
-    "has_email": "presence of an email address",
-    "phone_count": "phone numbers",
-    "has_phone": "presence of a phone number",
-    "urgent_keyword_count": "urgency-related words",
-    "financial_keyword_count": "financial words",
-    "credential_keyword_count": "login and security words",
-    "action_keyword_count": "action-oriented words",
-    "reward_keyword_count": "reward and offer words",
-    "delivery_keyword_count": "delivery-related words",
-    "suspicious_keyword_count": "phishing-related keywords",
-    "has_urgent_language": "urgent or threatening language",
-    "has_financial_language": "financial language",
-    "has_credential_language": "credential-related language",
-    "has_action_language": "action-requesting language",
-    "has_reward_language": "reward-related language",
-    "url_field_yes": "URL inclusion indicator",
-    "email_field_yes": "email inclusion indicator",
-    "phone_field_yes": "phone inclusion indicator",
-}
-
-
-# ============================================================
-# 3. TEXT CLEANING
+# 2. TEXT CLEANING
 # ============================================================
 
 def clean_sms_text(message: str) -> str:
+
     if message is None:
         return ""
 
@@ -101,12 +46,7 @@ def clean_sms_text(message: str) -> str:
 
 
 # ============================================================
-# 4. LOAD NUMERICAL FEATURE ORDER
-# ============================================================
-
-
-# ============================================================
-# LOAD SAVED SMS MODEL AND PREPROCESSING ARTIFACTS
+# 3. LOAD SAVED SMS MODEL AND PREPROCESSING ARTIFACTS
 # ============================================================
 
 def load_saved_artifacts():
@@ -123,7 +63,6 @@ def load_saved_artifacts():
             f"SMS feature JSON not found: {FEATURES_FILE}"
         )
 
-    # Load model bundle
     artifacts = joblib.load(MODEL_FILE)
 
     if not isinstance(artifacts, dict):
@@ -149,19 +88,20 @@ def load_saved_artifacts():
             f"Missing keys in SMS model bundle: {missing_keys}"
         )
 
-    # Load feature metadata
     with open(FEATURES_FILE, "r", encoding="utf-8") as f:
         feature_metadata = json.load(f)
 
-    feature_columns = feature_metadata.get("feature_columns", [])
+    feature_columns = feature_metadata.get(
+        "feature_columns", []
+    )
 
-    if len(feature_columns) != 46:
+    if len(feature_columns) != EXPECTED_NUMERIC_FEATURES:
         raise ValueError(
             f"Expected 46 numerical features, "
             f"found {len(feature_columns)}"
         )
 
-    if len(set(feature_columns)) != 46:
+    if len(set(feature_columns)) != EXPECTED_NUMERIC_FEATURES:
         raise ValueError(
             "Duplicate feature names found in features.json"
         )
@@ -171,7 +111,6 @@ def load_saved_artifacts():
             "Model name in features.json does not match XGBoost."
         )
 
-    # Verify feature order
     saved_columns = list(artifacts["feature_columns"])
 
     if saved_columns != feature_columns:
@@ -180,22 +119,27 @@ def load_saved_artifacts():
             "and features.json."
         )
 
-    # Validate vectorizers
     word_vectorizer = artifacts["word_vectorizer"]
     char_vectorizer = artifacts["char_vectorizer"]
     scaler = artifacts["scaler"]
     model = artifacts["model"]
 
-    if len(word_vectorizer.vocabulary_) != 5000:
+    if len(word_vectorizer.vocabulary_) != EXPECTED_WORD_FEATURES:
         raise ValueError("Word TF-IDF vocabulary mismatch.")
 
-    if len(char_vectorizer.vocabulary_) != 3000:
+    if len(char_vectorizer.vocabulary_) != EXPECTED_CHAR_FEATURES:
         raise ValueError("Character TF-IDF vocabulary mismatch.")
 
-    if getattr(scaler, "n_features_in_", None) != 46:
+    if getattr(scaler, "n_features_in_", None) != EXPECTED_NUMERIC_FEATURES:
         raise ValueError("Numerical scaler feature count mismatch.")
 
-    if getattr(model, "n_features_in_", None) != 8046:
+    expected_total = (
+        EXPECTED_WORD_FEATURES
+        + EXPECTED_CHAR_FEATURES
+        + EXPECTED_NUMERIC_FEATURES
+    )
+
+    if getattr(model, "n_features_in_", None) != expected_total:
         raise ValueError("XGBoost model input count mismatch.")
 
     if not hasattr(model, "predict_proba"):
@@ -213,16 +157,14 @@ def load_saved_artifacts():
     print(f"Numerical features: {len(feature_columns)}")
     print(f"Word vocabulary: {len(word_vectorizer.vocabulary_)}")
     print(f"Character vocabulary: {len(char_vectorizer.vocabulary_)}")
-    print("Total model inputs: 8046")
+    print(f"Total model inputs: {expected_total}")
     print("Feature order: MATCHED")
 
     return artifacts
 
 
-
 # ============================================================
-# ORIGINAL SMS FEATURE EXTRACTION PATTERNS
-# Matched to ExAIS_SMS_cleaning_and_feature_extraction.ipynb
+# 4. FEATURE EXTRACTION PATTERNS
 # ============================================================
 
 URL_RE = re.compile(
@@ -282,18 +224,18 @@ DELIVERY_KW = re.compile(
 
 
 # ============================================================
-# 46 NUMERICAL FEATURES — ORIGINAL NOTEBOOK IMPLEMENTATION
+# 5. EXTRACT 46 NUMERICAL FEATURES
 # ============================================================
 
 def extract_sms_features(message, feature_columns):
 
-    # Preserve original capitalization for numerical features.
     txt = str(message).strip()
-
     msg_len = len(txt)
 
-    # Word features
-    words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?", txt)
+    words = re.findall(
+        r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?",
+        txt
+    )
 
     wc = len(words)
 
@@ -307,7 +249,6 @@ def extract_sms_features(message, feature_columns):
         if wc > 0 else 0.0
     )
 
-    # Character features
     digit_cnt = sum(1 for c in txt if c.isdigit())
 
     digit_rat = (
@@ -316,7 +257,6 @@ def extract_sms_features(message, feature_columns):
     )
 
     alpha_cnt = sum(1 for c in txt if c.isalpha())
-
     upper_cnt = sum(1 for c in txt if c.isupper())
 
     upper_rat = (
@@ -345,7 +285,6 @@ def extract_sms_features(message, feature_columns):
 
     pct_cnt = txt.count("%")
 
-    # Capitalization and repetition
     raw_tokens = txt.split()
 
     has_all_caps = int(
@@ -370,7 +309,6 @@ def extract_sms_features(message, feature_columns):
         and any(c.isdigit() for c in w)
     )
 
-    # URL features
     urls = URL_RE.findall(txt)
 
     url_cnt = len(urls)
@@ -393,19 +331,16 @@ def extract_sms_features(message, feature_columns):
         if SUSP_TLD_RE.search(u)
     )
 
-    # IP address features
     ips = IP_RE.findall(txt)
 
     ip_cnt = len(ips)
     has_ip = int(ip_cnt > 0)
 
-    # Email features
     emails = EMAIL_RE.findall(txt)
 
     email_cnt = len(emails)
     has_email = int(email_cnt > 0)
 
-    # Phone features — exclude detected IP addresses first
     txt_no_ip = IP_RE.sub(" ", txt)
 
     phones = [
@@ -416,7 +351,6 @@ def extract_sms_features(message, feature_columns):
     phone_cnt = len(phones)
     has_phone = int(phone_cnt > 0)
 
-    # Keyword features
     urg_cnt = len(URGENT_KW.findall(txt))
     fin_cnt = len(FINANCIAL_KW.findall(txt))
     cred_cnt = len(CREDENTIAL_KW.findall(txt))
@@ -429,7 +363,6 @@ def extract_sms_features(message, feature_columns):
         + act_cnt + rew_cnt
     )
 
-    # Keep the exact original notebook feature names.
     features = {
         "message_length": msg_len,
         "word_count": wc,
@@ -479,15 +412,16 @@ def extract_sms_features(message, feature_columns):
         "phone_field_yes": has_phone,
     }
 
-    # Preserve the saved model's exact feature order.
     feature_df = pd.DataFrame(
         [[features[col] for col in feature_columns]],
         columns=feature_columns
     )
 
     return feature_df.astype(float)
+
+
 # ============================================================
-# 7. RISK CLASSIFICATION
+# 6. RISK CLASSIFICATION
 # ============================================================
 
 def calculate_risk_level(phishing_probability: float) -> str:
@@ -502,10 +436,12 @@ def calculate_risk_level(phishing_probability: float) -> str:
 
 
 # ============================================================
-# 8. SHAP OUTPUT NORMALIZATION
+# 7. SHAP OUTPUT NORMALIZATION
 # ============================================================
 
-def get_phishing_class_shap_values(explainer, X_dense, model):
+def get_phishing_class_shap_values(
+    explainer, X_dense, model
+):
 
     shap_values = explainer.shap_values(X_dense)
 
@@ -537,104 +473,17 @@ def get_phishing_class_shap_values(explainer, X_dense, model):
     if expected.ndim == 0 or expected.size == 1:
         base_value = float(expected.ravel()[0])
     else:
-        base_value = float(expected.ravel()[phishing_index])
+        base_value = float(
+            expected.ravel()[phishing_index]
+        )
 
     return np.asarray(values).ravel(), base_value
 
 
 # ============================================================
-# 9. HUMAN-READABLE SHAP EXPLANATION
+# 8. SHAP EXPLANATION
+#    Feature names and numerical SHAP values only.
 # ============================================================
-
-
-
-
-
-def describe_feature(item):
-
-    kind = item["kind"]
-    name = item["raw_name"]
-    value = item["value"]
-
-    if kind == "numeric":
-
-        description = HUMAN_FEATURE_LABELS.get(
-            name, name.replace("_", " ")
-        )
-
-        return (
-            f"{description} "
-            f"(measured value: {value})"
-        )
-
-    if kind == "word":
-
-        return (
-            f"Word/phrase '{name}' "
-            f"(TF-IDF: {value}). "
-            "A text pattern identified by the model"
-        )
-
-    if kind == "char":
-
-        return (
-            f"Character pattern '{name}' "
-            f"(TF-IDF: {value})"
-        )
-
-    return f"Unclassified feature: {name}"
-
-def build_shap_explanation(label, confidence, all_rows):
-
-    phishing_cues = [
-        row for row in all_rows
-        if row["shap_value"] > 0
-    ]
-
-    legitimate_cues = [
-        row for row in all_rows
-        if row["shap_value"] < 0
-    ]
-
-    lines = [
-        f"The model classified this SMS as {label} "
-        f"with {confidence:.2f}% confidence."
-    ]
-
-    if phishing_cues:
-
-        lines.append(
-            "Factors pushing toward PHISHING: "
-            + "; ".join(
-                describe_feature(row)
-                for row in phishing_cues[:3]
-            ) + "."
-        )
-
-    else:
-
-        lines.append(
-            "No displayed features pushed the prediction toward phishing."
-        )
-
-    if legitimate_cues:
-
-        lines.append(
-            "Factors pushing toward LEGITIMATE: "
-            + "; ".join(
-                describe_feature(row)
-                for row in legitimate_cues[:3]
-            ) + "."
-        )
-
-    else:
-
-        lines.append(
-            "No displayed features pushed the prediction toward legitimate."
-        )
-
-    return " ".join(lines)
-
 
 def display_shap_explanation(
     model,
@@ -643,8 +492,6 @@ def display_shap_explanation(
     char_vectorizer,
     feature_columns,
     raw_numeric_df,
-    label,
-    confidence,
     top_k=10
 ):
 
@@ -658,11 +505,12 @@ def display_shap_explanation(
 
     word_count = len(word_tokens)
     char_count = len(char_tokens)
+
     numeric_offset = word_count + char_count
 
     all_names = (
-        [f"word_tfidf: '{word}'" for word in word_tokens]
-        + [f"char_tfidf: '{char}'" for char in char_tokens]
+        [f"word_tfidf: {word}" for word in word_tokens]
+        + [f"char_tfidf: {char}" for char in char_tokens]
         + [f"feature: {col}" for col in feature_columns]
     )
 
@@ -678,7 +526,7 @@ def display_shap_explanation(
         X_dense,
         model
     )
-    
+
     if len(shap_values) != len(all_names):
         raise ValueError("SHAP output feature count mismatch.")
 
@@ -698,9 +546,8 @@ def display_shap_explanation(
             if value <= 1e-12:
                 continue
 
-            kind = "word"
             raw_name = word_tokens[index]
-            value_string = f"{value:.3f}"
+            feature_name = f"word_tfidf: {raw_name}"
 
         elif index < numeric_offset:
 
@@ -710,9 +557,8 @@ def display_shap_explanation(
                 continue
 
             char_index = index - word_count
-            kind = "char"
             raw_name = char_tokens[char_index]
-            value_string = f"{value:.3f}"
+            feature_name = f"char_tfidf: {raw_name}"
 
         else:
 
@@ -723,19 +569,12 @@ def display_shap_explanation(
                 raw_numeric_df[raw_name].iloc[0]
             )
 
-            kind = "numeric"
-
-            value_string = (
-                f"{value:.2f}"
-                if not value.is_integer()
-                else str(int(value))
-            )
+            feature_name = raw_name
 
         all_rows.append({
-            "feature": all_names[index],
+            "feature": feature_name,
             "raw_name": raw_name,
-            "kind": kind,
-            "value": value_string,
+            "value": value,
             "shap_value": impact,
             "abs_shap": abs(impact)
         })
@@ -745,26 +584,15 @@ def display_shap_explanation(
         reverse=True
     )
 
-    explanation = build_shap_explanation(
-        label,
-        confidence,
-        all_rows
-    )
-
     # Structured factors for the Agentic AI orchestrator.
-    
-
-    # Structured factors for the Agentic AI orchestrator.
-
     explanation_factors = []
 
     for item in all_rows[:top_k]:
 
         explanation_factors.append({
-            "feature": item["raw_name"],
-            "description": describe_feature(item),
-            "value": item["value"],
-            "shap_impact": round(item["shap_value"], 6),
+            "feature": item["feature"],
+            "value": round(float(item["value"]), 6),
+            "shap_value": round(item["shap_value"], 6),
             "direction": (
                 "PHISHING"
                 if item["shap_value"] > 0
@@ -772,34 +600,28 @@ def display_shap_explanation(
             )
         })
 
-    print("\nSHAP EXPLANATION")
-    print("-" * 80)
-    print(explanation)
-    print("-" * 80)
+    print("\nSHAP FACTORS")
+    print("-" * 75)
 
     print(
-        f"{'Feature':<38} | {'SHAP Impact':<12} | Direction"
+        f"{'Feature':<48} | {'SHAP Value':<12} | Direction"
     )
 
-    for item in all_rows[:top_k]:
-
-        direction = (
-            "PHISHING"
-            if item["shap_value"] > 0
-            else "LEGITIMATE"
-        )
+    for item in explanation_factors:
 
         print(
-            f"{item['feature'][:38]:<38} | "
+            f"{item['feature'][:48]:<48} | "
             f"{item['shap_value']:+11.4f} | "
-            f"{direction}"
+            f"{item['direction']}"
         )
 
-    print("-" * 80)
+    print("-" * 75)
 
-    return explanation, explanation_factors
+    return explanation_factors
+
+
 # ============================================================
-# 10. SMS PREDICTION
+# 9. SMS PREDICTION
 # ============================================================
 
 def predict(sms_text: str, artifacts: dict = None) -> dict:
@@ -820,18 +642,28 @@ def predict(sms_text: str, artifacts: dict = None) -> dict:
 
     # Numerical feature extraction.
     numerical_features = extract_sms_features(
-    sms_text,
-    feature_columns
+        sms_text,
+        feature_columns
     )
 
-    print("Numerical features extracted:", numerical_features.shape)
+    print(
+        "Numerical features extracted:",
+        numerical_features.shape
+    )
 
     # TF-IDF transformations.
-    word_vector = word_vectorizer.transform([cleaned_text])
-    char_vector = char_vectorizer.transform([cleaned_text])
+    word_vector = word_vectorizer.transform(
+        [cleaned_text]
+    )
+
+    char_vector = char_vectorizer.transform(
+        [cleaned_text]
+    )
 
     # Numerical feature scaling.
-    numeric_scaled = scaler.transform(numerical_features)
+    numeric_scaled = scaler.transform(
+        numerical_features
+    )
 
     # Combine all three feature groups.
     X_sparse = hstack(
@@ -871,7 +703,8 @@ def predict(sms_text: str, artifacts: dict = None) -> dict:
     )
 
     label = (
-        "PHISHING" if pred_class == 1 else "LEGITIMATE"
+        "PHISHING" if pred_class == 1
+        else "LEGITIMATE"
     )
 
     confidence = (
@@ -880,8 +713,6 @@ def predict(sms_text: str, artifacts: dict = None) -> dict:
         else legitimate_probability
     )
 
-    # Risk assessment is based on phishing probability,
-    # not just the predicted class.
     risk_level = calculate_risk_level(
         phishing_probability
     )
@@ -889,21 +720,20 @@ def predict(sms_text: str, artifacts: dict = None) -> dict:
     # SHAP explanation.
     X_dense = X_sparse.toarray()
 
-    explanation, explanation_factors = display_shap_explanation(
-    	model=model,
-    	X_dense=X_dense,
-    	word_vectorizer=word_vectorizer,
-    	char_vectorizer=char_vectorizer,
-    	feature_columns=feature_columns,
-    	raw_numeric_df=numerical_features,
-    	label=label,
-    	confidence=confidence,
-    	top_k=10
+    explanation_factors = display_shap_explanation(
+        model=model,
+        X_dense=X_dense,
+        word_vectorizer=word_vectorizer,
+        char_vectorizer=char_vectorizer,
+        feature_columns=feature_columns,
+        raw_numeric_df=numerical_features,
+        top_k=10
     )
 
     # Standardized result for application and Agentic AI.
     result = {
         "modality": "SMS",
+
         "prediction": label,
         "class_id": pred_class,
         "confidence": round(confidence, 2),
@@ -921,42 +751,31 @@ def predict(sms_text: str, artifacts: dict = None) -> dict:
 
         "model": BEST_MODEL_NAME,
 
-        "explanation": explanation,
         "explanation_factors": explanation_factors,
 
-        # Original input is retained for the application.
         "sms": str(sms_text),
         "cleaned_sms": cleaned_text
     }
 
-    print("\n" + "=" * 80)
+    print("\n" + "=" * 75)
     print("SMS PHISHING DETECTION RESULT")
-    print("=" * 80)
+    print("=" * 75)
 
     print("Prediction :", result["prediction"])
     print("Confidence :", f'{result["confidence"]:.2f}%')
     print("Risk Level :", result["risk_level"])
     print("Risk Score :", f'{result["risk_score"]:.2f}%')
 
-    print("\nExplanation:")
-    print(result["explanation"])
-
-    print("=" * 80)
+    print("=" * 75)
 
     return result
 
 
 # ============================================================
-# 11. AGENTIC AI INTEGRATION INTERFACE
+# 10. AGENTIC AI INTEGRATION INTERFACE
 # ============================================================
 
 def analyze_sms(sms_text: str, artifacts: dict = None) -> dict:
-    """
-    Public interface for the main application or Agentic AI.
-
-    Returns a JSON-serializable dictionary.
-    Does not require parsing terminal output.
-    """
 
     result = predict(
         sms_text,
@@ -967,7 +786,7 @@ def analyze_sms(sms_text: str, artifacts: dict = None) -> dict:
 
 
 # ============================================================
-# 12. STANDALONE EXECUTION
+# 11. STANDALONE EXECUTION
 # ============================================================
 
 if __name__ == "__main__":
@@ -988,10 +807,12 @@ if __name__ == "__main__":
             ).strip()
 
             if sms_input.lower() in {"exit", "quit", "q"}:
+
                 print("Exiting SMS classifier.")
                 break
 
             if not sms_input:
+
                 print("Please enter a valid SMS.")
                 continue
 

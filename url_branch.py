@@ -580,70 +580,92 @@ def explain(p):
 
 
 def explain_url(ex, url, threshold=0.5, top=4, plot_dir=None, trusted=frozenset()):
-    """Predict one URL and return a human-readable report string."""
-    X = build_features([url])
+    """Predict one URL and display numerical SHAP factors only."""
+
+    X = build_features([url])[ex.cols]
     prob = float(ex.predict(X)[0])
     vals = ex.shap_values(X)[0]
-    label, level = verdict_text(prob, threshold)
-    total = np.abs(vals).sum() or 1.0
-    row = X.iloc[0]
 
-    def line(i):
-        f = ex.cols[i]
-        what, why = describe_feature(f, row[f], url)
-        return what, why, strength_word(abs(vals[i]) / total)
+    label, level = verdict_text(prob, threshold)
+    known = is_trusted(url, trusted)
+
+    prediction = "LEGITIMATE" if known else label
+
+    print(f"\nURL: {url}")
+    print(f"Prediction: {prediction}")
+    print(f"Model phishing probability: {prob * 100:.2f}%")
+
+    if known:
+        print(f"Trusted domain override: {registered_domain(url)}")
 
     order = np.argsort(-np.abs(vals))
-    toward_bad = [i for i in order if vals[i] > 0][:top]
-    toward_good = [i for i in order if vals[i] < 0][:top]
+    explanation_factors = []
 
-    known = is_trusted(url, trusted)
-    if known:
-        out = [f"URL:      {url}",
-               f"Verdict:  LEGITIMATE  (trusted domain: {registered_domain(url)})",
-               f"Model score: {prob * 100:.1f}% phishing - overridden, because this is a well-known site "
-               "and the model only reads URL text (tracking parameters, odd formatting and "
-               "dataset quirks can fool it).", ""]
-    else:
-        out = [f"URL:      {url}",
-               f"Verdict:  {label}  ({prob * 100:.1f}% chance it is phishing)",
-               f"Summary:  {level}", ""]
-    if toward_bad:
-        out.append("What the model reacted to (push toward PHISHING)" + (" - likely false alarm:" if known else ":"))
-        for n, i in enumerate(toward_bad, 1):
-            what, why, s = line(i)
-            out.append(f"  {n}. [{s}] {what}")
-            out.append(f"       usual reason this is a red flag: {why}")
-        out.append("")
-    if toward_good:
-        out.append("What the model liked (push toward LEGITIMATE):")
-        for n, i in enumerate(toward_good, 1):
-            what, _, s = line(i)
-            out.append(f"  {n}. [{s}] {what}")
-        out.append("")
-    out.append("Note: these reasons describe what the model learned from its training data, not proof. "
-               "It only reads the URL text, not the page, so it can be wrong on real-world links.")
+    for i in order:
+        shap_value = float(vals[i])
+
+        if shap_value == 0:
+            continue
+
+        feature_name = ex.cols[i]
+        feature_value = float(X.iloc[0][feature_name])
+
+        direction = "PHISHING" if shap_value > 0 else "LEGITIMATE"
+
+        explanation_factors.append({
+            "feature": str(feature_name),
+            "value": feature_value,
+            "shap_value": round(shap_value, 6),
+            "direction": direction,
+            "contribution_type": (
+                "SUPPORTING" if shap_value > 0 else "OPPOSING"
+            )
+        })
+
+    print("\nSHAP FACTORS")
+    print("-" * 65)
+    print(f"{'Feature':<30} {'SHAP Value':>14} {'Direction':>15}")
+    print("-" * 65)
+
+    for factor in explanation_factors:
+        print(
+            f"{factor['feature']:<30} "
+            f"{factor['shap_value']:>14.6f} "
+            f"{factor['direction']:>15}"
+        )
+
+    print("-" * 65)
 
     if plot_dir is not None:
-        import matplotlib
-        matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+
         idx = list(order[:10])[::-1]
-        names = [describe_feature(ex.cols[i], row[ex.cols[i]], url)[0][:60] for i in idx]
-        colors = ["#d62728" if vals[i] > 0 else "#2ca02c" for i in idx]
+        names = [ex.cols[i] for i in idx]
+
+        colors = [
+            "#d62728" if vals[i] > 0 else "#2ca02c"
+            for i in idx
+        ]
+
         fig, ax = plt.subplots(figsize=(10, 5))
         ax.barh(names, [vals[i] for i in idx], color=colors)
         ax.axvline(0, color="black", lw=0.8)
-        ax.set_title(f"{label} ({prob * 100:.0f}%)  red = toward phishing, green = toward legitimate")
+        ax.set_title("SHAP Feature Contributions")
+        ax.set_xlabel("SHAP Value")
+
         fig.tight_layout()
-        safe = re.sub(r"[^a-zA-Z0-9]+", "_", normalize(url))[:50].strip("_") or "url"
+
+        safe = re.sub(
+            r"[^a-zA-Z0-9]+", "_", normalize(url)
+        )[:50].strip("_") or "url"
+
         path = Path(plot_dir) / f"explain_{safe}.png"
         fig.savefig(path, dpi=150)
         plt.close(fig)
-        out.append(f"Chart saved: {path}")
-    return "\n".join(out)
 
+        print(f"Chart saved: {path}")
 
+    return explanation_factors
 # ============================================================
 # APPLICATION INTERFACE FOR URL BRANCH
 # Used by Flask Backend and Agentic AI

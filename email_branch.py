@@ -1,22 +1,7 @@
+
 """
 Email Phishing Detection Branch
-Based on the project's email_data_cleaning, email_feature_extraction,
-and email_shap_explainability notebooks.
-
-Expected project structure:
-Multimodal_Phishing_XAI/
-    email_branch.py
-    email_dataset/
-        processed/
-            email_cleaned.csv
-    models/
-        email/
-            best_email_model.pkl
-            random_forest_final.joblib
-            xgboost_final.joblib
-            tfidf_vectorizer_final.joblib
-            numerical_scaler_final.joblib
-            numerical_feature_names_final.joblib
+SHAP explanations display feature names and numerical contributions only.
 """
 
 from pathlib import Path
@@ -37,13 +22,8 @@ from sklearn.exceptions import InconsistentVersionWarning
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
-PROCESSED_EMAIL_DIR = (
-    PROJECT_ROOT / "email_dataset" / "processed"
-)
-
-CLEANED_DATA_PATH = (
-    PROCESSED_EMAIL_DIR / "email_cleaned.csv"
-)
+PROCESSED_EMAIL_DIR = PROJECT_ROOT / "email_dataset" / "processed"
+CLEANED_DATA_PATH = PROCESSED_EMAIL_DIR / "email_cleaned.csv"
 
 MODEL_DIR = PROJECT_ROOT / "models" / "email"
 
@@ -63,8 +43,6 @@ LABEL_NAMES = {
 
 SHAP_THRESHOLD = 0.01
 
-
-# Suppress only the known scikit-learn model-version warning.
 warnings.filterwarnings(
     "ignore",
     category=InconsistentVersionWarning
@@ -72,7 +50,7 @@ warnings.filterwarnings(
 
 
 # ---------------------------------------------------------------------
-# 2. KEYWORD LISTS - SAME AS THE FEATURE EXTRACTION NOTEBOOK
+# 2. KEYWORD LISTS
 # ---------------------------------------------------------------------
 
 urgency_words = [
@@ -92,26 +70,21 @@ financial_words = [
 
 
 # ---------------------------------------------------------------------
-# 3. LOAD MODELS AND PREPROCESSING COMPONENTS
+# 3. LOAD MODELS
 # ---------------------------------------------------------------------
 
 lr_model = None
 rf_model = None
 xgb_model = None
+
 tfidf_vectorizer = None
 scaler = None
 numerical_feature_names = None
 
 _shap_explainer = None
-_shap_module = None
 
 
 def load_email_models(force_reload=False):
-    """
-    Load all three trained models and preprocessing components.
-
-    Returns a dictionary containing the loaded components.
-    """
 
     global lr_model, rf_model, xgb_model
     global tfidf_vectorizer, scaler, numerical_feature_names
@@ -125,25 +98,17 @@ def load_email_models(force_reload=False):
         and scaler is not None
         and numerical_feature_names is not None
     ):
-        return {
-            "lr_model": lr_model,
-            "rf_model": rf_model,
-            "xgb_model": xgb_model,
-            "tfidf_vectorizer": tfidf_vectorizer,
-            "scaler": scaler,
-            "numerical_feature_names": numerical_feature_names,
-        }
+        return
 
     missing_files = [
-        filename
-        for filename in MODEL_FILES
+        filename for filename in MODEL_FILES
         if not (MODEL_DIR / filename).exists()
     ]
 
     if missing_files:
         raise FileNotFoundError(
-            "The following email model files are missing from "
-            f"{MODEL_DIR}:\n- " + "\n- ".join(missing_files)
+            "Missing email model files:\n"
+            + "\n".join(missing_files)
         )
 
     lr_model = joblib.load(
@@ -172,22 +137,13 @@ def load_email_models(force_reload=False):
 
     print("All email models and preprocessing components loaded.")
 
-    return {
-        "lr_model": lr_model,
-        "rf_model": rf_model,
-        "xgb_model": xgb_model,
-        "tfidf_vectorizer": tfidf_vectorizer,
-        "scaler": scaler,
-        "numerical_feature_names": numerical_feature_names,
-    }
-
 
 # ---------------------------------------------------------------------
 # 4. NUMERICAL FEATURE EXTRACTION
-#    Same six features and keyword lists as the notebook.
 # ---------------------------------------------------------------------
 
 def extract_numerical_features(text):
+
     if not isinstance(text, str):
         text = ""
 
@@ -196,9 +152,11 @@ def extract_numerical_features(text):
     return {
         "text_length": len(text),
         "word_count": len(text.split()),
+
         "url_count": len(
             re.findall(r"https?://\S+|www\.\S+", text)
         ),
+
         "urgency_count": sum(
             len(
                 re.findall(
@@ -208,6 +166,7 @@ def extract_numerical_features(text):
             )
             for word in urgency_words
         ),
+
         "threat_count": sum(
             len(
                 re.findall(
@@ -217,6 +176,7 @@ def extract_numerical_features(text):
             )
             for word in threat_words
         ),
+
         "financial_count": sum(
             len(
                 re.findall(
@@ -230,56 +190,49 @@ def extract_numerical_features(text):
 
 
 # ---------------------------------------------------------------------
-# 5. EMAIL TEXT PREPARATION AND FEATURE COMBINATION
+# 5. EMAIL PREPROCESSING
 # ---------------------------------------------------------------------
 
 def normalize_email(text):
-    """Apply the same basic normalization used for overlap checking."""
+
     text = str(text).lower().strip()
     text = re.sub(r"\s+", " ", text)
+
     return text
 
 
-def preprocess_email(email_text, subject=None, body=None):
-    """
-    Prepare one email using the same preprocessing pipeline as training.
-
-    Pass either:
-        preprocess_email("Subject: ... Body ...")
-
-    Or:
-        preprocess_email(subject="...", body="...")
-
-    The cleaning notebook combines subject and body with one space,
-    then the feature notebook applies TF-IDF and the six numerical
-    features.
-    """
+def preprocess_email(email_text=None, subject=None, body=None):
 
     load_email_models()
 
     if subject is not None or body is not None:
+
         subject = "" if subject is None else str(subject)
         body = "" if body is None else str(body)
+
         email_text = (subject + " " + body).strip()
+
     else:
-        email_text = "" if email_text is None else str(email_text).strip()
+
+        email_text = (
+            "" if email_text is None
+            else str(email_text).strip()
+        )
 
     if not email_text:
-        raise ValueError("Please provide email text, subject, or body.")
+        raise ValueError("Please provide email text.")
 
-    # Numerical features in the exact saved feature order.
     custom_num_df = pd.DataFrame(
         [extract_numerical_features(email_text)],
         columns=numerical_feature_names
     )
 
-    # Apply the already-fitted scaler.
     custom_num_scaled = scaler.transform(custom_num_df)
 
-    # Apply the already-fitted TF-IDF vectorizer.
-    custom_tfidf = tfidf_vectorizer.transform([email_text])
+    custom_tfidf = tfidf_vectorizer.transform(
+        [email_text]
+    )
 
-    # Combine TF-IDF and numerical features.
     X_custom = hstack(
         [
             custom_tfidf,
@@ -295,8 +248,8 @@ def preprocess_email(email_text, subject=None, body=None):
 
     if X_custom.shape[1] != expected_features:
         raise ValueError(
-            "Feature count mismatch. "
-            f"Expected {expected_features}, got {X_custom.shape[1]}."
+            f"Feature mismatch: expected {expected_features}, "
+            f"got {X_custom.shape[1]}"
         )
 
     return X_custom
@@ -307,13 +260,6 @@ def preprocess_email(email_text, subject=None, body=None):
 # ---------------------------------------------------------------------
 
 def predict_email(email_text=None, subject=None, body=None):
-    """
-    Predict whether an email is legitimate or malicious using
-    Logistic Regression, Random Forest and XGBoost.
-
-    Returns a dictionary containing each model's prediction
-    and class probabilities.
-    """
 
     load_email_models()
 
@@ -332,7 +278,9 @@ def predict_email(email_text=None, subject=None, body=None):
     results = {}
 
     for model_name, model in models.items():
+
         prediction = int(model.predict(X_custom)[0])
+
         probabilities = model.predict_proba(X_custom)[0]
         classes = list(model.classes_)
 
@@ -355,18 +303,15 @@ def predict_email(email_text=None, subject=None, body=None):
 
 
 # ---------------------------------------------------------------------
-# 7. SHAP EXPLAINER CREATION
-#    Uses Logistic Regression and 100 training samples as background,
-#    following the SHAP notebook's LinearExplainer approach.
+# 7. CREATE SHAP EXPLAINER
 # ---------------------------------------------------------------------
 
-
 def get_shap_explainer():
-    global _shap_explainer, _shap_module
+
+    global _shap_explainer
 
     load_email_models()
 
-    # Reuse the explainer if it has already been created.
     if _shap_explainer is not None:
         return _shap_explainer
 
@@ -375,18 +320,17 @@ def get_shap_explainer():
     try:
         import shap
         from sklearn.model_selection import train_test_split
+
     except ImportError as exc:
         raise ImportError(
-            "SHAP and scikit-learn are required. "
             "Install SHAP using: pip install shap"
         ) from exc
 
     if not CLEANED_DATA_PATH.exists():
         raise FileNotFoundError(
-            f"Cleaned email dataset not found: {CLEANED_DATA_PATH}"
+            f"Dataset not found: {CLEANED_DATA_PATH}"
         )
 
-    # Load and clean the dataset.
     training_df = pd.read_csv(CLEANED_DATA_PATH)
 
     training_df = training_df.drop_duplicates(
@@ -396,7 +340,6 @@ def get_shap_explainer():
     X = training_df["email_text"].fillna("")
     y = training_df["label"].astype(int)
 
-    # Recreate the original stratified 80:20 split.
     X_train, X_test, y_train, y_test = train_test_split(
         X,
         y,
@@ -405,18 +348,18 @@ def get_shap_explainer():
         stratify=y
     )
 
-    # Select 100 legitimate and 100 phishing emails.
     background_indices = []
 
     for label in [0, 1]:
+
         class_indices = y_train[y_train == label].index[:100]
+
         background_indices.extend(class_indices)
 
     background_texts = X.loc[background_indices]
 
-    print("Transforming 200 background emails...")
+    print("Transforming background emails...")
 
-    # Extract numerical features only for these 200 emails.
     background_numerical = pd.DataFrame(
         [
             extract_numerical_features(text)
@@ -429,7 +372,6 @@ def get_shap_explainer():
         background_numerical
     )
 
-    # Transform only the selected emails using TF-IDF.
     background_tfidf = tfidf_vectorizer.transform(
         background_texts
     )
@@ -444,8 +386,6 @@ def get_shap_explainer():
 
     print("Creating SHAP explainer...")
 
-    _shap_module = shap
-
     _shap_explainer = shap.LinearExplainer(
         lr_model,
         background_data
@@ -456,106 +396,12 @@ def get_shap_explainer():
     return _shap_explainer
 
 
-
 # ---------------------------------------------------------------------
-# 8. HUMAN-READABLE FEATURE DESCRIPTIONS
-#    Same keyword-pattern explanation approach as the notebook.
-# ---------------------------------------------------------------------
-
-def explain_feature(feature):
-    f = str(feature).lower()
-
-    if any(
-        word in f
-        for word in [
-            "suspended", "blocked", "locked",
-            "terminated", "deactivated"
-        ]
-    ):
-        return (
-            "This language suggests a possible threat "
-            "or restriction on account access."
-        )
-
-    elif any(
-        word in f
-        for word in [
-            "account", "bank", "payment",
-            "credit card", "financial"
-        ]
-    ):
-        return (
-            "This relates to accounts or financial information."
-        )
-
-    elif any(
-        word in f
-        for word in [
-            "urgent", "immediately", "expires",
-            "hurry", "limited time"
-        ]
-    ):
-        return (
-            "This language may create urgency or pressure the recipient."
-        )
-
-    elif any(
-        word in f
-        for word in [
-            "verify", "verification",
-            "password", "credentials"
-        ]
-    ):
-        return (
-            "This relates to identity verification "
-            "or sensitive account details."
-        )
-
-    elif any(
-        word in f
-        for word in [
-            "meeting", "project", "students",
-            "lecture", "assignment"
-        ]
-    ):
-        return (
-            "This supports an academic or ordinary work-related context."
-        )
-
-    elif any(
-        word in f
-        for word in [
-            "report", "scheduled", "friday",
-            "review", "discussion"
-        ]
-    ):
-        return (
-            "This is associated with routine communication "
-            "or scheduled activities."
-        )
-
-    else:
-        return (
-            "This feature contributed to the model's decision "
-            "based on patterns learned during training."
-        )
-
-
-# ---------------------------------------------------------------------
-# 9. SHAP EXPLANATION FOR ONE EMAIL
+# 8. SHAP EXPLANATION
+#    Displays feature names and SHAP values only.
 # ---------------------------------------------------------------------
 
 def explain_email(email_text=None, subject=None, body=None):
-    """
-    Explain the Logistic Regression prediction using SHAP.
-
-    Positive SHAP values support class 1 (Spam/Malicious).
-    Negative SHAP values support class 0 (Legitimate), matching
-    the binary Logistic Regression model used in the notebook.
-
-    Returns prediction, probabilities, supporting features,
-    opposing features and their plain-language descriptions.
-    """
 
     load_email_models()
 
@@ -578,16 +424,18 @@ def explain_email(email_text=None, subject=None, body=None):
 
     if len(shap_values) != len(feature_names):
         raise ValueError(
-            "SHAP value count does not match the feature-name count."
+            "SHAP value count does not match feature names."
         )
 
     prediction = int(lr_model.predict(X_custom)[0])
+
     probabilities = lr_model.predict_proba(X_custom)[0]
     classes = list(lr_model.classes_)
 
     legitimate_probability = float(
         probabilities[classes.index(0)] * 100
     )
+
     malicious_probability = float(
         probabilities[classes.index(1)] * 100
     )
@@ -598,22 +446,32 @@ def explain_email(email_text=None, subject=None, body=None):
         if abs(float(shap_values[i])) >= SHAP_THRESHOLD
     ]
 
+    # Positive values support phishing (class 1).
+    # Negative values support legitimate (class 0).
+
     if prediction == 1:
+
         predicted_class = "Spam / Malicious"
+
         supporting = [
             item for item in feature_contributions
             if item[1] > 0
         ]
+
         opposing = [
             item for item in feature_contributions
             if item[1] < 0
         ]
+
     else:
+
         predicted_class = "Legitimate"
+
         supporting = [
             item for item in feature_contributions
             if item[1] < 0
         ]
+
         opposing = [
             item for item in feature_contributions
             if item[1] > 0
@@ -629,11 +487,11 @@ def explain_email(email_text=None, subject=None, body=None):
         reverse=True
     )
 
+    # Only feature names and SHAP values are returned.
     supporting_features = [
         {
             "feature": feature,
-            "shap_contribution": value,
-            "explanation": explain_feature(feature),
+            "shap_contribution": value
         }
         for feature, value in supporting[:5]
     ]
@@ -641,8 +499,7 @@ def explain_email(email_text=None, subject=None, body=None):
     opposing_features = [
         {
             "feature": feature,
-            "shap_contribution": value,
-            "explanation": explain_feature(feature),
+            "shap_contribution": value
         }
         for feature, value in opposing[:3]
     ]
@@ -651,65 +508,56 @@ def explain_email(email_text=None, subject=None, body=None):
         "model": "Logistic Regression",
         "prediction": prediction,
         "predicted_label": predicted_class,
+
         "legitimate_probability": legitimate_probability,
         "malicious_probability": malicious_probability,
+
         "supporting_features": supporting_features,
         "opposing_features": opposing_features,
+
         "shap_threshold": SHAP_THRESHOLD,
-        "note": (
-            "SHAP contributions show how features influenced the model. "
-            "The descriptions are explanatory keyword patterns."
-        ),
     }
 
 
 # ---------------------------------------------------------------------
-# 10. COMPLETE EMAIL ANALYSIS FUNCTION
-# ---------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------
-# 10. COMPLETE EMAIL ANALYSIS FUNCTION
+# 9. COMPLETE EMAIL ANALYSIS
 # ---------------------------------------------------------------------
 
 def analyze_email(email_text=None, subject=None, body=None):
-    """
-    Public application interface for Email phishing detection.
 
-    Uses Logistic Regression as the primary prediction model,
-    preserves all three model predictions, and returns SHAP
-    explanations in a JSON-serializable dictionary.
-    """
-
-    # Prepare the original email text for the final result.
     if subject is not None or body is not None:
+
         subject_text = "" if subject is None else str(subject)
         body_text = "" if body is None else str(body)
-        original_email = (subject_text + " " + body_text).strip()
-    else:
+
         original_email = (
-            "" if email_text is None else str(email_text).strip()
+            subject_text + " " + body_text
+        ).strip()
+
+    else:
+
+        original_email = (
+            "" if email_text is None
+            else str(email_text).strip()
         )
 
     if not original_email:
-        raise ValueError("Please provide email text, subject, or body.")
+        raise ValueError("Please provide email text.")
 
-    # Run predictions using all three models.
+    # Predictions from all three models.
     model_results = predict_email(
         email_text=email_text,
         subject=subject,
         body=body
     )
 
-    # Generate SHAP explanation using Logistic Regression.
+    # SHAP explanation using Logistic Regression.
     shap_result = explain_email(
         email_text=email_text,
         subject=subject,
         body=body
     )
 
-    # Logistic Regression is the primary model because
-    # the SHAP explainer is built specifically for this model.
     prediction_class = int(shap_result["prediction"])
 
     prediction = (
@@ -730,32 +578,31 @@ def analyze_email(email_text=None, subject=None, body=None):
         phishing_probability
     )
 
-    # Determine risk level using phishing probability.
     if phishing_probability >= 70:
         risk_level = "HIGH"
+
     elif phishing_probability >= 50:
         risk_level = "MEDIUM"
+
     else:
         risk_level = "LOW"
 
-    # Convert SHAP results into a unified explanation structure.
+    # Standardized SHAP factors for integration.
     explanation_factors = []
 
     for item in shap_result["supporting_features"]:
+
         explanation_factors.append({
             "feature": str(item["feature"]),
-            "description": str(item["explanation"]),
-            "reason": "This feature supports the final prediction.",
             "direction": prediction,
             "shap_value": float(item["shap_contribution"]),
             "contribution_type": "SUPPORTING"
         })
 
     for item in shap_result["opposing_features"]:
+
         explanation_factors.append({
             "feature": str(item["feature"]),
-            "description": str(item["explanation"]),
-            "reason": "This feature opposes the final prediction.",
             "direction": (
                 "LEGITIMATE" if prediction == "PHISHING"
                 else "PHISHING"
@@ -764,19 +611,7 @@ def analyze_email(email_text=None, subject=None, body=None):
             "contribution_type": "OPPOSING"
         })
 
-    # Human-readable overall explanation.
-    explanation = (
-        f"The Email model classified this message as {prediction}. "
-        f"Logistic Regression estimated a phishing probability of "
-        f"{phishing_probability:.2f}% and a legitimate probability "
-        f"of {legitimate_probability:.2f}%. "
-        f"SHAP identifies the words and features that influenced "
-        f"this prediction. These explanations are not proof of "
-        f"malicious activity."
-    )
-
-    # Final standardized result.
-    result = {
+    return {
         "modality": "EMAIL",
 
         "prediction": prediction,
@@ -796,93 +631,70 @@ def analyze_email(email_text=None, subject=None, body=None):
 
         "model": str(shap_result["model"]),
 
-        # Preserve predictions from all three models.
         "model_comparison": model_results,
 
-        # SHAP explanation.
-        "explanation": explanation,
+        # Feature names and numerical SHAP values only.
         "explanation_factors": explanation_factors,
 
-        # Preserve the original input.
         "email": original_email
     }
 
-    return result
 
 # ---------------------------------------------------------------------
-# 11. DISPLAY RESULTS
+# 10. DISPLAY RESULTS
 # ---------------------------------------------------------------------
 
 def display_email_results(results):
-    """Print model comparison and SHAP explanation in readable form."""
 
     print("\n========== EMAIL MODEL COMPARISON ==========")
 
     for model_name, result in results["model_comparison"].items():
+
         print(f"\n{model_name}")
         print("Prediction:", result["predicted_label"])
+
         print(
-            "Legitimate Probability: "
+            f"Legitimate Probability: "
             f"{result['legitimate_probability']:.2f}%"
         )
+
         print(
-            "Malicious Probability: "
+            f"Malicious Probability: "
             f"{result['malicious_probability']:.2f}%"
         )
 
-    explanation = results["explanation"]
-
     print("\n========== EMAIL SHAP ANALYSIS ==========")
-    print("Prediction:", explanation["predicted_label"])
+
+    print("Prediction:", results["prediction"])
+
     print(
-        "Legitimate Probability: "
-        f"{explanation['legitimate_probability']:.2f}%"
-    )
-    print(
-        "Malicious Probability: "
-        f"{explanation['malicious_probability']:.2f}%"
+        f"Phishing Probability: "
+        f"{results['phishing_probability']:.2f}%"
     )
 
-    print("\nImportant features supporting the prediction:")
+    print("\nImportant Factors:")
 
-    if explanation["supporting_features"]:
+    if results["explanation_factors"]:
+
         for index, item in enumerate(
-            explanation["supporting_features"], 1
+            results["explanation_factors"], 1
         ):
-            print(f"\n{index}. Feature: '{item['feature']}'")
-            print("   Explanation:", item["explanation"])
+
             print(
-                "   SHAP contribution: "
-                f"{item['shap_contribution']:.4f}"
+                f"{index}. {item['feature']:<30} "
+                f"{item['shap_value']:+.4f} "
+                f"({item['contribution_type']})"
             )
+
     else:
+
         print("No features crossed the SHAP threshold.")
 
-    print("\nFeatures that opposed the prediction:")
-
-    if explanation["opposing_features"]:
-        for index, item in enumerate(
-            explanation["opposing_features"], 1
-        ):
-            print(
-                f"{index}. '{item['feature']}' "
-                f"(SHAP: {item['shap_contribution']:.4f})"
-            )
-            print("   Explanation:", item["explanation"])
-    else:
-        print("No opposing features crossed the SHAP threshold.")
-
-    print("\nNote:", explanation["note"])
-    print("==========================================")
+    print("\n==========================================")
 
 
 # ---------------------------------------------------------------------
-# 12. STANDALONE TEST
-# ---------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------
-# 12. STANDALONE TEST
+# 11. STANDALONE TEST
 # ---------------------------------------------------------------------
 
 if __name__ == "__main__":
@@ -896,7 +708,9 @@ if __name__ == "__main__":
     email_lines = []
 
     while True:
+
         try:
+
             line = input()
 
             if line.strip().upper() == "END":
@@ -912,13 +726,20 @@ if __name__ == "__main__":
     print("\nEmail input length:", len(email_text))
 
     if not email_text:
-        print("ERROR: No email provided. Please try again.")
+
+        print("ERROR: No email provided.")
+
     else:
+
         try:
+
             results = analyze_email(email_text=email_text)
+
             display_email_results(results)
 
         except Exception as error:
+
             print("\nEMAIL ANALYSIS FAILED:")
             print(type(error).__name__, ":", error)
+
             raise
